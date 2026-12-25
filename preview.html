@@ -1,0 +1,475 @@
+
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="Upload a QR Code image and instantly read its password or text.">
+  <title>QR Password Reader</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- React -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+
+  <!-- QR Code Decoder -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #0b1220;
+      color: #f8fafc;
+    }
+
+    button, input { font: inherit; }
+
+    .glass {
+      background: rgba(23, 35, 55, .88);
+      border: 1px solid rgba(148, 163, 184, .15);
+      backdrop-filter: blur(14px);
+    }
+
+    .upload-area {
+      border: 2px dashed #475569;
+      transition: .2s ease;
+    }
+
+    .upload-area:hover,
+    .upload-area.dragover {
+      border-color: #38bdf8;
+      background: rgba(14, 165, 233, .08);
+    }
+
+    .primary-btn {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      transition: .2s ease;
+    }
+
+    .primary-btn:active { transform: scale(.97); }
+
+    .result-text {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+
+    .preview-img {
+      max-width: 100%;
+      max-height: 300px;
+      object-fit: contain;
+    }
+
+    .top-link-button {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      box-shadow: 0 10px 25px rgba(14, 165, 233, .18);
+    }
+
+    .link-list-button {
+      transition: .2s ease;
+    }
+
+    .link-list-button:hover {
+      transform: translateY(-2px);
+      border-color: rgba(56, 189, 248, .65);
+      background: rgba(14, 165, 233, .12);
+    }
+
+    @media (max-width: 480px) {
+      .main-card { padding: 18px !important; }
+    }
+  </style>
+</head>
+
+<body>
+
+<div id="root"></div>
+
+<script>
+const h = React.createElement;
+const { useState, useRef } = React;
+
+function App() {
+  const [image, setImage] = useState(null);
+  const [result, setResult] = useState("");
+  const [status, setStatus] = useState("idle");
+  const [message, setMessage] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const inputRef = useRef(null);
+
+  function reset() {
+    setImage(null);
+    setResult("");
+    setStatus("idle");
+    setMessage("");
+    setCopied(false);
+
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+  }
+
+  function decodeImage(file) {
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setMessage("দয়া করে একটি QR Code ছবির ফাইল নির্বাচন করুন।");
+      setStatus("error");
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setMessage("ছবির সাইজ ১০ MB-এর কম হতে হবে।");
+      setStatus("error");
+      return;
+    }
+
+    if (!window.jsQR) {
+      setMessage("QR Decoder লোড হয়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।");
+      setStatus("error");
+      return;
+    }
+
+    setImage(URL.createObjectURL(file));
+    setResult("");
+    setStatus("loading");
+    setMessage("QR Code পড়া হচ্ছে...");
+    setCopied(false);
+
+    const reader = new FileReader();
+
+    reader.onload = function(e) {
+      const img = new Image();
+
+      img.onload = function() {
+        try {
+          const maxSize = 2000;
+          const scale = Math.min(
+            1,
+            maxSize / Math.max(img.naturalWidth, img.naturalHeight)
+          );
+
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.naturalWidth * scale);
+          canvas.height = Math.round(img.naturalHeight * scale);
+
+          const ctx = canvas.getContext("2d", {
+            willReadFrequently: true
+          });
+
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          const imageData = ctx.getImageData(
+            0, 0, canvas.width, canvas.height
+          );
+
+          const code = jsQR(
+            imageData.data,
+            imageData.width,
+            imageData.height,
+            { inversionAttempts: "attemptBoth" }
+          );
+
+          if (code && code.data) {
+            setResult(code.data);
+            setStatus("success");
+            setMessage("QR Code সফলভাবে পড়া হয়েছে!");
+          } else {
+            setStatus("error");
+            setMessage("এই ছবিতে কোনো QR Code পাওয়া যায়নি। পরিষ্কার ছবি দিন।");
+          }
+        } catch (err) {
+          setStatus("error");
+          setMessage("ছবিটি পড়তে সমস্যা হয়েছে। অন্য ছবি চেষ্টা করুন।");
+        }
+      };
+
+      img.onerror = function() {
+        setStatus("error");
+        setMessage("ছবিটি খোলা যাচ্ছে না।");
+      };
+
+      img.src = e.target.result;
+    };
+
+    reader.onerror = function() {
+      setStatus("error");
+      setMessage("ছবিটি লোড করা যায়নি।");
+    };
+
+    reader.readAsDataURL(file);
+  }
+
+  function handleFile(e) {
+    decodeImage(e.target.files[0]);
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    e.currentTarget.classList.remove("dragover");
+
+    const file = e.dataTransfer.files[0];
+    if (file) decodeImage(file);
+  }
+
+  async function copyResult() {
+    if (!result) return;
+
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(result);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = result;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+
+        if (!document.execCommand("copy")) {
+          throw new Error("Copy failed");
+        }
+
+        textarea.remove();
+      }
+
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      setMessage("কপি করা যায়নি। লেখাটি নির্বাচন করে কপি করুন।");
+    }
+  }
+
+  return h("div", {
+    className: "min-h-screen flex flex-col items-center px-4 py-8 sm:py-12"
+  },
+
+    // Header
+    h("header", {
+      className: "text-center mb-8 w-full max-w-xl"
+    },
+      h("div", {
+        className: "inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-sky-500/15 text-sky-400 mb-4"
+      },
+        h("svg", {
+          width: 34, height: 34, viewBox: "0 0 24 24",
+          fill: "none", stroke: "currentColor",
+          strokeWidth: 1.8, strokeLinecap: "round"
+        },
+          h("rect", {x:3, y:3, width:7, height:7, rx:1}),
+          h("rect", {x:14, y:3, width:7, height:7, rx:1}),
+          h("rect", {x:3, y:14, width:7, height:7, rx:1}),
+          h("path", {d:"M14 14h3v3h-3z M20 14v3 M14 20h3 M20 20v1"})
+        )
+      ),
+
+      h("h1", {
+        className: "text-3xl sm:text-4xl font-extrabold tracking-tight"
+      }, "কোম্পানির সমস্ত ডকুমেন্ট"),
+
+      h("p", {
+        className: "text-slate-400 mt-3 text-sm sm:text-base"
+      }, "কোম্পানির গুরুত্বপূর্ণ ডকুমেন্ট ও সিস্টেমের লিংক এক জায়গায়")
+    ),
+
+    // Main card
+    h("main", {
+      className: "w-full max-w-xl glass rounded-3xl p-5 sm:p-8 main-card shadow-2xl"
+    },
+
+      h("div", {
+        className: "mb-6 border-t border-slate-700/70 pt-6"
+      },
+        h("h2", {
+          className: "text-lg font-bold text-white"
+        }, "QR Code ডকুমেন্ট রিডার"),
+        h("p", {
+          className: "mt-1 text-sm text-slate-400"
+        }, "QR Code থেকে পাসওয়ার্ড বা টেক্সট পড়তে নিচের অপশনটি ব্যবহার করুন।")
+      ),
+
+      // Upload
+      h("div", {
+        className: "mb-6"
+      },
+        h("label", {
+          className: "block text-sm font-semibold text-slate-200 mb-3"
+        }, "Upload QR Code Screenshot"),
+
+        h("div", {
+          className: "upload-area rounded-2xl p-7 sm:p-10 text-center cursor-pointer",
+          onClick: () => inputRef.current.click(),
+          onDragOver: e => {
+            e.preventDefault();
+            e.currentTarget.classList.add("dragover");
+          },
+          onDragLeave: e => {
+            e.currentTarget.classList.remove("dragover");
+          },
+          onDrop: handleDrop
+        },
+
+          h("div", {
+            className: "text-sky-400 mb-4 flex justify-center"
+          },
+            h("svg", {
+              width: 48, height: 48, viewBox: "0 0 24 24",
+              fill: "none", stroke: "currentColor",
+              strokeWidth: 1.5, strokeLinecap: "round"
+            },
+              h("path", {d:"M12 16V4m-5 5 5-5 5 5"}),
+              h("path", {d:"M20 16v4H4v-4"})
+            )
+          ),
+
+          h("p", {
+            className: "font-semibold text-white text-base"
+          }, "Choose QR Code Image"),
+
+          h("p", {
+            className: "text-sm text-slate-400 mt-2"
+          }, "Click here or drag and drop your image"),
+
+          h("p", {
+            className: "text-xs text-slate-500 mt-3"
+          }, "PNG, JPG, JPEG, WEBP · Maximum 10 MB"),
+
+          h("input", {
+            ref: inputRef,
+            type: "file",
+            accept: "image/*",
+            className: "hidden",
+            onChange: handleFile
+          })
+        )
+      ),
+
+      // Image Preview
+      image && h("section", {
+        className: "mb-6"
+      },
+        h("div", {
+          className: "flex justify-between items-center mb-3"
+        },
+          h("h2", {
+            className: "font-semibold text-sm text-slate-200"
+          }, "QR Code Screenshot"),
+
+          h("button", {
+            onClick: reset,
+            className: "text-xs text-red-400 hover:text-red-300"
+          }, "Remove Image")
+        ),
+
+        h("div", {
+          className: "bg-slate-900/70 border border-slate-700 rounded-2xl p-4 flex justify-center"
+        },
+          h("img", {
+            src: image,
+            alt: "Uploaded QR Code",
+            className: "preview-img rounded-lg"
+          })
+        )
+      ),
+
+      // Status
+      status !== "idle" && h("div", {
+        className: "mb-5 rounded-xl p-3 text-sm " +
+          (status === "success"
+            ? "bg-emerald-500/10 text-emerald-400"
+            : status === "error"
+            ? "bg-red-500/10 text-red-400"
+            : "bg-sky-500/10 text-sky-400")
+      },
+        status === "loading" ? "⏳ " :
+        status === "success" ? "✓ " : "⚠ ",
+        message
+      ),
+
+      // Result
+      result && h("section", {
+        className: "rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 sm:p-5"
+      },
+
+        h("div", {
+          className: "flex items-center gap-2 mb-4"
+        },
+          h("div", {
+            className: "w-8 h-8 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-400"
+          }, "✓"),
+
+          h("h2", {
+            className: "font-bold text-white"
+          }, "QR Code Content")
+        ),
+
+        h("div", {
+          className: "bg-slate-950/70 rounded-xl p-4 border border-slate-700/70 mb-4"
+        },
+          h("p", {
+            className: "text-xs text-slate-500 mb-2"
+          }, "Password / Text"),
+
+          h("div", {
+            className: "result-text text-base sm:text-lg font-semibold text-emerald-300 select-text"
+          }, result)
+        ),
+
+        h("button", {
+          onClick: copyResult,
+          className: "primary-btn w-full rounded-xl py-3.5 font-bold text-white flex items-center justify-center gap-2"
+        },
+          copied ? "✓ Copied Successfully!" : "Copy Password"
+        )
+      ),
+
+      h("section", {
+        className: "mt-8 border-t border-slate-700/70 pt-6"
+      },
+        h("h2", {
+          className: "text-lg font-bold text-white mb-4"
+        }, "কোম্পানির পোর্টফোলিও"),
+
+        h("div", {
+          className: "space-y-3"
+        },
+          [
+            ["01", "পোর্টফোলিও", "https://arifhoa.github.io/my_prpuly/"],
+            ["02", "ওয়েবসাইট লিংক", "https://psmnt.shop/"]
+          ].map(([number, label, href]) => h(href ? "a" : "button", {
+            key: number,
+            ...(href ? {href} : {type: "button", disabled: true}),
+            className: "link-list-button flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/50 p-3.5 text-sm font-semibold text-slate-100"
+          },
+            h("span", {
+              className: "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-300"
+            }, number),
+            h("span", null, label),
+            h("span", {className: "ml-auto text-slate-500"}, "→")
+          ))
+        )
+      ),
+
+    ),
+
+    // Footer
+    h("footer", {
+      className: "text-center mt-7 text-xs text-slate-600"
+    }, "QR Password Reader · Simple · Fast · Free")
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(h(App));
+</script>
+
+</body>
+</html>
